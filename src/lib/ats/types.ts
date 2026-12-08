@@ -20,6 +20,8 @@ export interface NormalizedPosting {
   /** Explicit application deadline (ISO yyyy-mm-dd) when the feed provides one. */
   deadline?: string;
   updatedAt?: string;
+  /** Publication timestamp supplied by the source, separate from edits and verification. */
+  postedAt?: string;
 }
 
 export type ProviderName =

@@ -135,6 +135,7 @@ export function createAmazonClient(fetchImpl: FetchLike = fetch): AggregatorClie
             country: countryName(j.country_code),
             employmentTypeRaw: j.is_intern ? 'Intern' : undefined,
             updatedAt: j.updated_time ?? j.posted_date,
+            postedAt: j.posted_date,
           });
         }
 

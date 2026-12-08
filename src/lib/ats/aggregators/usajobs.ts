@@ -139,6 +139,7 @@ export function createUsaJobsClient(
             ...parseLocation(d.PositionLocation),
             employmentTypeRaw: 'student',
             updatedAt: d.PublicationStartDate || d.PositionStartDate,
+            postedAt: d.PublicationStartDate,
           });
         }
 

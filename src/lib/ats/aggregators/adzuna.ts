@@ -176,6 +176,7 @@ export function createAdzunaClient(
               ...parseLocation(j.location),
               employmentTypeRaw: j.contract_type,
               updatedAt: j.created,
+              postedAt: j.created,
             });
           }
 

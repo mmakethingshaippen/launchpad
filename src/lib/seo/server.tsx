@@ -77,7 +77,7 @@ export async function handleSeoRequest(rawPath: string, options: SeoOptions): Pr
   const requestUrl = new URL(rawPath, SITE_ORIGIN);
   const requestedPath = requestUrl.searchParams.get('__path') ?? requestUrl.pathname;
   const path = requestedPath.replace(/\/+$/, '') || '/';
-  const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=0, s-maxage=60' };
+  const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
   const page = (status: number, title: string, description: string, content: string, noindex = false, schema?: unknown): SeoResponse => ({
     status, headers: { ...headers, ...(noindex ? { 'X-Robots-Tag': 'noindex, follow', 'Cache-Control': 'no-store' } : {}) },
     body: renderSeoHtml(options.shell, path, title, description, content, noindex, schema),
@@ -108,7 +108,7 @@ export async function handleSeoRequest(rawPath: string, options: SeoOptions): Pr
     if (count && (!Number.isSafeInteger(total) || total < 0)) throw new Error('Public data count missing');
     return { rows: rows as Row[], total };
   };
-  const xml = (body: string): SeoResponse => ({ status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=0, s-maxage=300' }, body: `<?xml version="1.0" encoding="UTF-8"?>${body}` });
+  const xml = (body: string): SeoResponse => ({ status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' }, body: `<?xml version="1.0" encoding="UTF-8"?>${body}` });
   const xmlUrls = (paths: string[]) => xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(p => `<url><loc>${escape(url(p))}</loc></url>`).join('')}</urlset>`);
   try {
     if (path === '/sitemap-pages.xml') return xmlUrls([...STATIC, ...GUIDES.map(g => `/resources/${g.slug}`)]);

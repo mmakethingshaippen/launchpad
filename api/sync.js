@@ -13905,6 +13905,67 @@ var require_main3 = __commonJS({
   }
 });
 
+// src/lib/ats/accessChallenge.ts
+var CF_CHALLENGE_BODY_RE = /<title>\s*Just a moment\.\.\.\s*<\/title>|\/cdn-cgi\/challenge-platform\/|cf-chl-|cf_chl_opt/i;
+var AKAMAI_BODY_RE = /<title>\s*Access Denied\s*<\/title>[\s\S]{0,2000}errors\.edgesuite\.net/i;
+function detectAccessChallenge(status, headers, body = "") {
+  const header = (name) => (headers?.get(name) ?? "").toLowerCase();
+  if (header("cf-mitigated") === "challenge") {
+    return { vendor: "cloudflare", evidence: `cf-mitigated=challenge (HTTP ${status})` };
+  }
+  const waf = header("x-amzn-waf-action");
+  if (waf === "challenge" || waf === "captcha") {
+    return { vendor: "aws-waf", evidence: `x-amzn-waf-action=${waf} (HTTP ${status})` };
+  }
+  if (status === 403 || status === 429 || status === 503) {
+    if (header("server").includes("cloudflare") && CF_CHALLENGE_BODY_RE.test(body)) {
+      return { vendor: "cloudflare", evidence: `Cloudflare challenge page (HTTP ${status})` };
+    }
+    if (status === 403 && header("server").includes("akamai") && AKAMAI_BODY_RE.test(body)) {
+      return { vendor: "akamai", evidence: `Akamai access denied page (HTTP ${status})` };
+    }
+  }
+  return null;
+}
+var BLOCKED_REASON_PREFIX = "blocked:";
+function blockedReason(challenge) {
+  return `${BLOCKED_REASON_PREFIX}${challenge.vendor}-challenge`;
+}
+
+// src/lib/ats/fetchRetry.ts
+var TRANSIENT_HTTP = /* @__PURE__ */ new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+var BoardHttpError = class extends Error {
+  constructor(label, status) {
+    super(`${label}: HTTP ${status}`);
+    this.status = status;
+  }
+  status;
+};
+var DELAYS_MS = process.env.VITEST ? [10, 10, 10] : [1e3, 2e3, 4e3];
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function fetchRetrying(fetchImpl, input, init, label) {
+  let last = null;
+  for (let attempt = 0; attempt <= DELAYS_MS.length; attempt++) {
+    if (init?.signal?.aborted) {
+      throw new DOMException("This operation was aborted", "AbortError");
+    }
+    try {
+      const res = await fetchImpl(input, init);
+      if (detectAccessChallenge(res.status, res.headers)) return res;
+      if (res.ok || !TRANSIENT_HTTP.has(res.status) || attempt === DELAYS_MS.length) return res;
+      last = res;
+      console.log(`${label}: HTTP ${res.status}; retrying`);
+    } catch (error) {
+      if (init?.signal?.aborted || attempt === DELAYS_MS.length) throw error;
+      console.log(`${label}: network error; retrying`);
+    }
+    await wait(DELAYS_MS[attempt]);
+  }
+  return last ?? { ok: false, status: 0, json: async () => ({}) };
+}
+
 // src/lib/ats/seasons.ts
 function extractSeasons(text) {
   const t = text.toLowerCase();
@@ -14153,60 +14214,6 @@ function selectCandidates(postings, now = /* @__PURE__ */ new Date()) {
   return postings.filter(isEarlyCareer).map(enrich).filter((p) => !roleConcluded(p.seasons, p.cohortYear, now)).filter((p) => !isDeadlinePassed(p.deadline, now)).filter((p) => !isExpiredTerm(p.title, now)).filter((p) => isValidHttpUrl(p.applyUrl));
 }
 
-// src/lib/ats/accessChallenge.ts
-var CF_CHALLENGE_BODY_RE = /<title>\s*Just a moment\.\.\.\s*<\/title>|\/cdn-cgi\/challenge-platform\/|cf-chl-|cf_chl_opt/i;
-var AKAMAI_BODY_RE = /<title>\s*Access Denied\s*<\/title>[\s\S]{0,2000}errors\.edgesuite\.net/i;
-function detectAccessChallenge(status, headers, body = "") {
-  const header = (name) => (headers?.get(name) ?? "").toLowerCase();
-  if (header("cf-mitigated") === "challenge") {
-    return { vendor: "cloudflare", evidence: `cf-mitigated=challenge (HTTP ${status})` };
-  }
-  const waf = header("x-amzn-waf-action");
-  if (waf === "challenge" || waf === "captcha") {
-    return { vendor: "aws-waf", evidence: `x-amzn-waf-action=${waf} (HTTP ${status})` };
-  }
-  if (status === 403 || status === 429 || status === 503) {
-    if (header("server").includes("cloudflare") && CF_CHALLENGE_BODY_RE.test(body)) {
-      return { vendor: "cloudflare", evidence: `Cloudflare challenge page (HTTP ${status})` };
-    }
-    if (status === 403 && header("server").includes("akamai") && AKAMAI_BODY_RE.test(body)) {
-      return { vendor: "akamai", evidence: `Akamai access denied page (HTTP ${status})` };
-    }
-  }
-  return null;
-}
-var BLOCKED_REASON_PREFIX = "blocked:";
-function blockedReason(challenge) {
-  return `${BLOCKED_REASON_PREFIX}${challenge.vendor}-challenge`;
-}
-
-// src/lib/ats/fetchRetry.ts
-var TRANSIENT_HTTP = /* @__PURE__ */ new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
-var DELAYS_MS = process.env.VITEST ? [10, 10, 10] : [1e3, 2e3, 4e3];
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-async function fetchRetrying(fetchImpl, input, init, label) {
-  let last = null;
-  for (let attempt = 0; attempt <= DELAYS_MS.length; attempt++) {
-    if (init?.signal?.aborted) {
-      throw new DOMException("This operation was aborted", "AbortError");
-    }
-    try {
-      const res = await fetchImpl(input, init);
-      if (detectAccessChallenge(res.status, res.headers)) return res;
-      if (res.ok || !TRANSIENT_HTTP.has(res.status) || attempt === DELAYS_MS.length) return res;
-      last = res;
-      console.log(`${label}: HTTP ${res.status}; retrying`);
-    } catch (error) {
-      if (init?.signal?.aborted || attempt === DELAYS_MS.length) throw error;
-      console.log(`${label}: network error; retrying`);
-    }
-    await wait(DELAYS_MS[attempt]);
-  }
-  return last ?? { ok: false, status: 0, json: async () => ({}) };
-}
-
 // src/lib/ats/providers/greenhouse.ts
 function decodeEntities(html) {
   return html.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -14219,7 +14226,7 @@ function createGreenhouseClient(fetchImpl = fetch) {
         token
       )}/jobs?content=false`;
       const res = await fetchRetrying(fetchImpl, url, { signal }, `Greenhouse ${token}`);
-      if (!res.ok) throw new Error(`Greenhouse ${token}: HTTP ${res.status}`);
+      if (!res.ok) throw new BoardHttpError(`Greenhouse ${token}`, res.status);
       const data = await res.json();
       if (!Array.isArray(data.jobs)) throw new Error(`Greenhouse ${token}: invalid jobs response`);
       return data.jobs;
@@ -14263,7 +14270,7 @@ function createAshbyClient(fetchImpl = fetch) {
         token
       )}?includeCompensation=true`;
       const res = await fetchRetrying(fetchImpl, url, { signal }, `Ashby ${token}`);
-      if (!res.ok) throw new Error(`Ashby ${token}: HTTP ${res.status}`);
+      if (!res.ok) throw new BoardHttpError(`Ashby ${token}`, res.status);
       const data = await res.json();
       if (!Array.isArray(data.jobs)) throw new Error(`Ashby ${token}: invalid jobs response`);
       return data.jobs;
@@ -14283,7 +14290,8 @@ function createAshbyClient(fetchImpl = fetch) {
         workArrangement: mapWorkArrangement(raw.workplaceType),
         employmentTypeRaw: raw.employmentType,
         pay: extractPay(raw.compensation),
-        updatedAt: raw.updatedAt ?? raw.publishedAt
+        updatedAt: raw.updatedAt ?? raw.publishedAt,
+        postedAt: raw.publishedAt
       };
     }
   };
@@ -14301,7 +14309,7 @@ function createLeverClient(fetchImpl = fetch) {
     async fetchPostings(token, signal) {
       const url = `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`;
       const res = await fetchRetrying(fetchImpl, url, { signal }, `Lever ${token}`);
-      if (!res.ok) throw new Error(`Lever ${token}: HTTP ${res.status}`);
+      if (!res.ok) throw new BoardHttpError(`Lever ${token}`, res.status);
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error(`Lever ${token}: invalid postings response`);
       return data;
@@ -14423,7 +14431,8 @@ function createSmartRecruitersClient(fetchImpl = fetch) {
         country: countryName(raw.location?.country),
         workArrangement: raw.location?.remote ? "Remote" : void 0,
         employmentTypeRaw: raw.typeOfEmployment?.label ?? raw.department?.label,
-        updatedAt: raw.releasedDate
+        updatedAt: raw.releasedDate,
+        postedAt: raw.releasedDate
       };
     }
   };
@@ -15163,6 +15172,12 @@ async function syncCompany(company, sink, options = {}) {
     result.candidates = candidates.length;
   } catch (err) {
     result.coverage = client.getFetchCoverage?.();
+    if (!signal?.aborted && err instanceof BoardHttpError && (err.status === 404 || err.status === 410 || TRANSIENT_HTTP.has(err.status))) {
+      result.coverage = { status: "partial", reason: err.message };
+      result.unavailableBoardStatus = err.status;
+      result.errors.push(err.message);
+      return result;
+    }
     result.errors.push(err instanceof Error ? err.message : String(err));
     return result;
   } finally {
@@ -23443,6 +23458,14 @@ function shouldShowDeprecationWarning() {
 }
 if (shouldShowDeprecationWarning()) console.warn("\u26A0\uFE0F  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715");
 
+// src/lib/postedAt.ts
+var POSTING_WINDOW_MS = 24 * 60 * 60 * 1e3;
+function normalizePostedAt(value) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
+
 // src/lib/ats/cityCoords.ts
 function norm(s) {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.()]/g, "").replace(/\s+/g, " ").trim();
@@ -24091,6 +24114,7 @@ function toRoleRow(data) {
     pay_period: data.pay?.period ?? null,
     compensation_status: data.pay ? "Paid" : "Not disclosed",
     source: "ats",
+    posted_at: normalizePostedAt(data.postedAt),
     source_url: data.applyUrl,
     moderation_status: "Approved",
     listing_status: "Active",

@@ -14,6 +14,7 @@ import { sanitizeHtml } from '../lib/sanitize';
 import { formatLocation } from '../lib/locationFormat';
 import { AWAITING_VERIFICATION_MESSAGE, isAwaitingVerification } from '../lib/freshness';
 import { JobSource, himalayasSourceUrl } from '../components/ui/JobSource';
+import { isRecentlyPosted } from '../lib/postedAt';
 
 export function RoleDetail() {
   const { slug = '' } = useParams();
@@ -63,6 +64,18 @@ export function RoleDetail() {
     );
 
   const isClosed = role.listingStatus !== 'Active';
+  if (!isClosed && role.postedAt !== undefined && !isRecentlyPosted(role.postedAt)) {
+    return (
+      <>
+        <Helmet><meta name="robots" content="noindex" /></Helmet>
+        <EmptyState
+          title="This listing is outside the 24-hour posting window"
+          description="Browse opportunities published in the last 24 hours."
+          action={<Link to="/browse"><Button variant="outline">Back to Browse</Button></Link>}
+        />
+      </>
+    );
+  }
   const fromHimalayas = Boolean(himalayasSourceUrl(role.sourceUrl));
   const trackedApplication = applications.find((application) => application.roleId === role.id);
   const isSaving = !canEdit || isRolePending(role.id);

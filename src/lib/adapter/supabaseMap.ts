@@ -38,6 +38,7 @@ interface RoleRow {
   source_url: string | null;
   listing_status: string;
   last_verified_at: string | null;
+  posted_at?: string | null;
   companies?: CompanyRow | CompanyRow[] | null;
 }
 
@@ -111,6 +112,7 @@ export function mapRoleCard(row: RoleRow): RoleCard {
 export function mapRoleDetail(row: RoleRow): RoleDetailView {
   return {
     ...mapRoleCard(row),
+    postedAt: row.posted_at ?? null,
     description: row.description,
     workSchedule: row.work_schedule as RoleDetailView['workSchedule'],
     duration: row.duration,

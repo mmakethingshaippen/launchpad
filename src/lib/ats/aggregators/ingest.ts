@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isRecentlyPosted, normalizePostedAt } from '../../postedAt';
 import type { AggregatedPosting, AggregatorClient } from './types';
 import { createTheMuseClient } from './themuse';
 import { createRemotiveClient } from './remotive';
@@ -96,6 +97,7 @@ type RoleRow = {
   moderation_status: string;
   listing_status: string;
   last_verified_at: string;
+  posted_at: string | null;
   pay_min: number | null;
   pay_max: number | null;
   pay_currency: string | null;
@@ -227,6 +229,7 @@ export async function ingestAggregators(
 
     let pending: RoleRow[] = [];
     let pendingRefresh: string[] = [];
+    const publicationUpdates = new Map<string, string>();
 
     async function writeRows(batch: RoleRow[]): Promise<string | null> {
       let { error } = await db.from('roles').upsert(batch, { onConflict: 'company_id,external_job_id' });
@@ -325,6 +328,12 @@ export async function ingestAggregators(
         const companyId = await resolveCompanyId(db, companyIds, slug, posting, client.source, now, result);
         const url = normalizeApplyUrl(posting.applyUrl);
         const externalKey = `${companyId}\0${enriched.externalJobId}`;
+        const postedAt = normalizePostedAt(posting.postedAt);
+        // Backfill existing rows by this feed's exact ID, never by a shared apply URL.
+        const existingId = index.activeAggregatorId(externalKey);
+        if (existingId && postedAt && isRecentlyPosted(postedAt, now)) {
+          publicationUpdates.set(existingId, postedAt);
+        }
         const refreshBefore = client.source === 'himalayas' ? now.getTime() - HIMALAYAS_RECHECK_MS : Infinity;
         const observation = index.observe(url, externalKey, refreshBefore);
         if (observation === 'refresh') {
@@ -370,6 +379,7 @@ export async function ingestAggregators(
             moderation_status: 'Approved',
             listing_status: 'Active',
             last_verified_at: verifiedAt,
+            posted_at: postedAt,
           });
           index.rememberNew(url, externalKey);
           if (pending.length >= WRITE_BATCH) await flushWrites();
@@ -390,6 +400,11 @@ export async function ingestAggregators(
     }
     await flushWrites();
     await flushRefresh();
+    for (const [id, postedAt] of publicationUpdates) {
+      const { error } = await db.from('roles').update({ posted_at: postedAt })
+        .eq('id', id).eq('source', 'aggregator').eq('listing_status', 'Active').is('posted_at', null);
+      if (error) result.errors.push(`Publication date ${id}: ${error.message}`);
+    }
     if (!result.errors.length && !result.refreshWriteFailures && report?.nextSearchPages) {
       result.nextSearchPages = report.nextSearchPages;
     }
@@ -520,6 +535,10 @@ class RoleIndex {
     const ids = this.pendingRefresh;
     this.pendingRefresh = [];
     return ids;
+  }
+
+  activeAggregatorId(externalKey: string): string | undefined {
+    return this.externalToIds.get(externalKey)?.find(id => this.refreshable.has(id));
   }
 
   rememberNew(url: string, externalKey: string) {

@@ -40,5 +40,5 @@ export function isAwaitingVerification(
   return role.listingStatus === 'Active' && !isFreshlyVerified(role.lastVerifiedAt, now);
 }
 
-export const FRESHNESS_NOTE = 'Listings awaiting verification are temporarily hidden.';
+export const FRESHNESS_NOTE = 'Showing jobs published in the last 24 hours with a confirmed posting time.';
 export const AWAITING_VERIFICATION_MESSAGE = 'This listing is temporarily unavailable while we verify it';

@@ -1,5 +1,5 @@
 import type { NormalizedPosting, ProviderClient, FetchLike } from '../types';
-import { fetchRetrying } from '../fetchRetry';
+import { BoardHttpError, fetchRetrying } from '../fetchRetry';
 import { mapWorkArrangement, normalizePayPeriod, splitLocation } from '../util';
 
 // https://api.ashbyhq.com/posting-api/job-board/{token}?includeCompensation=true
@@ -55,7 +55,7 @@ export function createAshbyClient(fetchImpl: FetchLike = fetch): ProviderClient<
         token,
       )}?includeCompensation=true`;
       const res = await fetchRetrying(fetchImpl, url, { signal }, `Ashby ${token}`);
-      if (!res.ok) throw new Error(`Ashby ${token}: HTTP ${res.status}`);
+      if (!res.ok) throw new BoardHttpError(`Ashby ${token}`, res.status);
       const data = (await res.json()) as AshbyResponse;
       if (!Array.isArray(data.jobs)) throw new Error(`Ashby ${token}: invalid jobs response`);
       return data.jobs;
@@ -77,6 +77,7 @@ export function createAshbyClient(fetchImpl: FetchLike = fetch): ProviderClient<
         employmentTypeRaw: raw.employmentType,
         pay: extractPay(raw.compensation),
         updatedAt: raw.updatedAt ?? raw.publishedAt,
+        postedAt: raw.publishedAt,
       };
     },
   };

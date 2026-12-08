@@ -144,6 +144,7 @@ export function createSmartRecruitersClient(
         employmentTypeRaw:
           raw.typeOfEmployment?.label ?? raw.department?.label,
         updatedAt: raw.releasedDate,
+        postedAt: raw.releasedDate,
       };
     },
   };

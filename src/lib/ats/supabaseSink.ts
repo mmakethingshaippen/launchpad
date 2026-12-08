@@ -10,6 +10,7 @@
  * Kept free of any browser-only imports so @vercel/node and tsx resolve it cleanly.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { normalizePostedAt } from '../postedAt';
 import type { SyncSink, UpsertRoleData, SyncableCompany } from './sync';
 import type { SeedCompany } from '../../data/seed-companies';
 import type { FieldType } from '../adapter/types';
@@ -117,6 +118,7 @@ function toRoleRow(data: UpsertRoleData) {
       pay_period: data.pay?.period ?? null,
       compensation_status: data.pay ? 'Paid' : 'Not disclosed',
       source: 'ats',
+      posted_at: normalizePostedAt(data.postedAt),
       source_url: data.applyUrl,
       moderation_status: 'Approved',
       listing_status: 'Active',

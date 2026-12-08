@@ -57,6 +57,7 @@ export function createRemotiveClient(fetchImpl: FetchLike = fetch): AggregatorCl
           workArrangement: 'Remote',
           employmentTypeRaw: j.job_type ?? j.category,
           updatedAt: j.publication_date,
+          postedAt: j.publication_date,
         });
       }
       feedComplete = true;

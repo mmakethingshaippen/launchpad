@@ -212,6 +212,7 @@ export interface RoleCard {
 }
 
 export interface RoleDetailView extends RoleCard {
+  postedAt?: string | null;
   description: string | null;
   workSchedule: WorkSchedule;
   duration: string | null;

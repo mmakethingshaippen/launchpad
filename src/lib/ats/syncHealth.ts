@@ -29,7 +29,9 @@ export function atsDownloadsOutcome(results: SyncResult[]): StageRunResult {
       // excuse persistence, cancellation or unclassified programming errors.
       const accessOnly = coverage?.status === 'blocked' && Boolean(coverage.reason.trim()) && result.errors.every(error =>
         error.includes(coverage.reason) && !/^(?:bulk upsert:|upsert |closeMissing:|Sync stopped)/.test(error));
-      if (!accessOnly) return false;
+      const unavailableOnly = result.unavailableBoardStatus !== undefined &&
+        coverage?.status === 'partial' && result.errors.length === 1 && result.errors[0] === coverage.reason;
+      if (!accessOnly && !unavailableOnly) return false;
     }
     if (coverage?.status === 'blocked' || coverage?.status === 'partial') outstanding.push(`${result.company}: ${coverage.status}`);
   }

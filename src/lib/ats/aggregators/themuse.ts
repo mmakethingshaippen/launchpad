@@ -174,6 +174,7 @@ export function createTheMuseClient(fetchImpl: FetchLike = fetch): AggregatorCli
               workArrangement: remote ? 'Remote' : undefined,
               employmentTypeRaw: levelNames,
               updatedAt: j.publication_date,
+              postedAt: j.publication_date,
             });
           }
           const pageCount = data.page_count;

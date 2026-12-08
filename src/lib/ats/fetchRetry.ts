@@ -9,6 +9,12 @@ import { detectAccessChallenge } from './accessChallenge';
  */
 export const TRANSIENT_HTTP = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
 
+export class BoardHttpError extends Error {
+  constructor(label: string, readonly status: number) {
+    super(`${label}: HTTP ${status}`);
+  }
+}
+
 const DELAYS_MS = process.env.VITEST ? [10, 10, 10] : [1000, 2000, 4000];
 
 function wait(ms: number): Promise<void> {

@@ -71,6 +71,7 @@ function normalize(job: HimalayasJob, now: Date): AggregatedPosting | null {
     deadline: new Date(expiry).toISOString(),
     ...(min !== undefined || max !== undefined ? { pay: { min, max, currency: job.currency ?? undefined, period: job.salaryPeriod ?? 'annual' } } : {}),
     updatedAt: seconds(job.pubDate) ? new Date(seconds(job.pubDate)!).toISOString() : undefined,
+    postedAt: seconds(job.pubDate) ? new Date(seconds(job.pubDate)!).toISOString() : undefined,
   };
 }
 

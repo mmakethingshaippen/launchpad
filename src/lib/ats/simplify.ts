@@ -138,6 +138,7 @@ export function createSimplifyClient(fetchImpl: FetchLike = fetch): AggregatorCl
             workArrangement: remote ? 'Remote' : undefined,
             employmentTypeRaw,
             updatedAt: j.date_updated ? new Date(j.date_updated * 1000).toISOString() : undefined,
+            postedAt: j.date_posted ? new Date(j.date_posted * 1000).toISOString() : undefined,
           });
         }
       }

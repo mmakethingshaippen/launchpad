@@ -3,6 +3,7 @@ import { aggregatorIngestOutcome, aggregatorVerificationOutcome, atsDownloadsOut
 import type { AggregatorResult } from './aggregators/ingest';
 import type { StaleSweepResult } from './aggregators/staleSweep';
 import type { WorkdayRecheckResult, EmployerConfirmResult } from './verifyChecks';
+import { syncCompany } from './sync';
 
 const feed = (changes: Partial<AggregatorResult> = {}): AggregatorResult => ({
   source: 'themuse', coverage: 'complete', errors: [], refreshWriteFailures: 0, ...changes,
@@ -13,6 +14,18 @@ const sweep = (changes: Partial<StaleSweepResult> = {}): StaleSweepResult => ({
 } as StaleSweepResult);
 
 describe('sync execution versus data coverage', () => {
+  it('reports a missing board without closing previously imported postings', async () => {
+    const closeMissing = async () => { throw new Error('Missing board is not a complete inventory'); };
+    const result = await syncCompany(
+      { id: 'company', name: 'Example', atsProvider: 'greenhouse', atsBoardToken: 'example' },
+      { closeMissing, upsertRole: async () => 'imported' },
+      { fetchImpl: async () => new Response('', { status: 404 }) },
+    );
+    expect(result).toMatchObject({
+      closed: 0, errors: ['Greenhouse example: HTTP 404'], coverage: { status: 'partial', reason: 'Greenhouse example: HTTP 404' },
+    });
+    expect(atsDownloadsOutcome([result])).toMatchObject({ status: 'incomplete' });
+  });
   it('treats explicit Muse refusal as handled incomplete coverage without changing the input', () => {
     const source = feed({ coverage: 'blocked', errors: ['Access challenge from themuse (HTTP 403); unread jobs were not verified.'] });
     const before = JSON.stringify(source);
