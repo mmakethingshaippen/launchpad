@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isValidHttpUrl } from '../util';
 import { judgePage, type PageVerdictKind } from './pageEvidence';
 import { verificationBlocker } from '../verifyEligibility';
 import { isBlockedReason } from '../accessChallenge';
-import { checkHimalayasJob, himalayasJobUrl, HIMALAYAS_RECHECK_MS } from './himalayas';
+import { checkHimalayasJob, himalayasJobUrl, HIMALAYAS_RECHECK_MS, HIMALAYAS_RECHECK_SPACING_MS } from './himalayas';
 
 export { judgePage } from './pageEvidence';
 
@@ -181,7 +182,7 @@ type EligibleRole = {
   blocker: string | null;
 };
 
-type Outcome = { kind: PageVerdictKind; reason: string };
+type Outcome = { kind: PageVerdictKind; reason: string; retryAfterMs?: number };
 
 const ROLE_COLUMNS =
   'id,title,apply_url,source_url,external_job_id,seasons,cohort_year,application_deadline,last_verified_at,' +
@@ -296,13 +297,21 @@ function classifyFetchError(error: unknown): string {
   return name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network-error';
 }
 
+function isHimalayasRole(role: EligibleRole): boolean {
+  return role.feed === 'himalayas' || Boolean(himalayasJobUrl(role.sourceUrl) || himalayasJobUrl(role.applyUrl));
+}
+
+function isMuseRole(role: EligibleRole): boolean {
+  return role.feed === 'muse' || role.host === 'www.themuse.com' || role.host.endsWith('.themuse.com') || role.host === 'themuse.com';
+}
+
 async function checkRole(
   role: EligibleRole,
   fetchImpl: typeof fetch,
   now: Date,
 ): Promise<Outcome> {
   if (!isValidHttpUrl(role.applyUrl)) return { kind: 'unreadable', reason: 'invalid-apply-url' };
-  if (role.feed === 'himalayas' || himalayasJobUrl(role.applyUrl)) {
+  if (isHimalayasRole(role)) {
     return checkHimalayasJob(role, fetchImpl, now);
   }
   let response: Response;
@@ -360,6 +369,9 @@ export async function sweepStaleAggregatorRoles(
     feeds?: unknown;
     /** Explicit feed challenges from this run. Do not immediately retry that host via job pages. */
     blockedHosts?: ReadonlySet<string>;
+    skipMuse?: boolean;
+    /** Wait implementation for deterministic timing tests. */
+    wait?: (ms: number) => Promise<void>;
     log?: (message: string) => void;
   } = {},
 ): Promise<StaleSweepResult> {
@@ -373,7 +385,10 @@ export async function sweepStaleAggregatorRoles(
 
   const loaded = await loadEligibleRoles(db, cutoff, opts.pageSize ?? DEFAULT_PAGE_SIZE, runStart);
   const himalayasCutoff = runStart.getTime() - HIMALAYAS_RECHECK_MS;
-  const candidates = loaded.rows.filter(role => role.feed !== 'himalayas' || !role.lastVerifiedAt ||
+  const paused = opts.skipMuse ? loaded.rows.filter(isMuseRole) : [];
+  if (opts.skipMuse) log(`Muse fallback verification is paused; ${paused.length} due rows excluded.`);
+  const candidates = (opts.skipMuse ? loaded.rows.filter(role => !isMuseRole(role)) : loaded.rows)
+    .filter(role => !isHimalayasRole(role) || !role.lastVerifiedAt ||
     Date.parse(role.lastVerifiedAt) <= himalayasCutoff);
   const ineligibleRows = candidates.filter((r) => r.blocker);
   const due = candidates.filter((r) => !r.blocker);
@@ -492,12 +507,13 @@ export async function sweepStaleAggregatorRoles(
       // failed, unreadable or blocked: last_verified_at and listing_status are never part of this patch.
       const count = role.failureCount + 1;
       const retry = outcome.kind === 'blocked' ? nextBlockedRetryAt(stampTime(), count) : nextRetryAt(stampTime(), count);
+      const retryAt = new Date(Math.max(retry.getTime(), Date.parse(at) + (outcome.retryAfterMs ?? 0)));
       patch = {
         last_verification_attempt_at: at,
         last_verification_failure_at: at,
         last_verification_failure_reason: outcome.reason.slice(0, MAX_REASON_CHARS),
         verification_failure_count: count,
-        next_verification_at: retry.toISOString(),
+        next_verification_at: retryAt.toISOString(),
       };
     }
     const { data, error } = await db.from('roles')
@@ -521,12 +537,15 @@ export async function sweepStaleAggregatorRoles(
 
   const consecutiveChallenges = new Map<string, number>();
   const recoveredHosts = new Set<string>();
-  const rateLimitedHosts = new Set<string>();
+  const himalayasWork = work.filter(isHimalayasRole);
+  const otherWork = work.filter(role => !isHimalayasRole(role));
+  const wait = opts.wait ?? delay;
+  let himalayasRateLimited = false;
+  let nextHimalayasRequestAt = -Infinity;
 
-  let cursor = 0;
-  const workers = Array.from({ length: Math.max(1, opts.concurrency ?? DEFAULT_CONCURRENCY) }, async () => {
+  async function processQueue(next: () => EligibleRole | undefined, paceHimalayas = false) {
     for (;;) {
-      const role = work[cursor++];
+      const role = next();
       if (!role) return;
       const entry = slot(role);
       if (blockedHosts.has(role.host)) {
@@ -536,16 +555,23 @@ export async function sweepStaleAggregatorRoles(
         entry.hostBlockedSkipped += 1;
         continue;
       }
-      if (clock() > deadline) {
+      const currentTime = clock();
+      const earliest = paceHimalayas ? Math.max(nextHimalayasRequestAt, currentTime) : currentTime;
+      if (earliest > deadline || (paceHimalayas && himalayasRateLimited)) {
         if (probeIds.has(role.id)) continue;
         result.deferred += 1;
         entry.deferred += 1;
         continue;
       }
-      if (rateLimitedHosts.has(role.host)) {
-        // Respect Himalayas' API limit: leave unreached jobs queued for a later run.
-        if (!probeIds.has(role.id)) { result.deferred += 1; entry.deferred += 1; }
-        continue;
+      if (paceHimalayas) {
+        const remainingWait = earliest - currentTime;
+        if (remainingWait > 0) await wait(remainingWait);
+        const requestTime = clock();
+        if (requestTime > deadline) {
+          if (!probeIds.has(role.id)) { result.deferred += 1; entry.deferred += 1; }
+          continue;
+        }
+        nextHimalayasRequestAt = requestTime + HIMALAYAS_RECHECK_SPACING_MS;
       }
       result.attempted += 1;
       entry.attempted += 1;
@@ -556,8 +582,8 @@ export async function sweepStaleAggregatorRoles(
       } catch (error) {
         outcome = { kind: 'failed', reason: classifyFetchError(error) };
       }
-      if (role.feed === 'himalayas' && outcome.kind === 'failed' && outcome.reason === 'http-429') {
-        rateLimitedHosts.add(role.host);
+      if (paceHimalayas && outcome.kind === 'failed' && outcome.reason === 'http-429') {
+        himalayasRateLimited = true;
         log(`Host ${role.host}: API rate limited; deferring its remaining checks until a later run`);
       }
       if (outcome.kind === 'blocked') {
@@ -581,8 +607,14 @@ export async function sweepStaleAggregatorRoles(
       else if (outcome.kind === 'blocked') { result.blocked += 1; entry.blocked += 1; }
       else { result.failed += 1; entry.failed += 1; } // failed fetches, plus live/closed verdicts whose write did not land
     }
-  });
-  await Promise.all(workers);
+  }
+
+  let cursor = 0;
+  let himalayasCursor = 0;
+  if (himalayasWork.length) log(`Himalayas: pacing ${himalayasWork.length} rechecks at least ${HIMALAYAS_RECHECK_SPACING_MS} ms apart.`);
+  const workers = Array.from({ length: Math.max(1, opts.concurrency ?? DEFAULT_CONCURRENCY) },
+    () => processQueue(() => otherWork[cursor++]));
+  await Promise.all([...workers, processQueue(() => himalayasWork[himalayasCursor++], true)]);
 
   // A recovered host's waiting blocked roles become due again next run. Only the retry time changes.
   for (const host of recoveredHosts) {

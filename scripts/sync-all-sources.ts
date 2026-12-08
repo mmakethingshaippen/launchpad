@@ -119,6 +119,7 @@ let himalayasCycleStartedAt: string | undefined;
 
 async function runAggregatorIngest(): Promise<StageRunResult> {
   log('Importing and refreshing aggregator postings from a single fetch per source');
+  if (process.env.MUSE_SYNC_ENABLED !== 'true') log('Muse ingestion is paused (MUSE_SYNC_ENABLED is off).');
 
   const { data, error } = await db.from('aggregator_verification_runs')
     .select('feeds')
@@ -198,7 +199,10 @@ async function runAggregatorVerification(): Promise<StageRunResult> {
   }));
   const blockedHosts = new Set(ingestResults.flatMap(r =>
     r.coverage === 'blocked' && r.accessChallenge?.host ? [r.accessChallenge.host] : []));
-  sweepResult = await sweepStaleAggregatorRoles(db, { log, budgetMs: verifyBudgetMs, feeds, blockedHosts });
+  sweepResult = await sweepStaleAggregatorRoles(db, {
+    log, budgetMs: verifyBudgetMs, feeds, blockedHosts,
+    skipMuse: process.env.MUSE_SYNC_ENABLED !== 'true',
+  });
   // Unreadable pages and failed fetches are recorded and retried; they do not fail the run.
   // An incomplete cycle (deferred roles, incomplete pagination) or lost writes do.
   return aggregatorVerificationOutcome(sweepResult);

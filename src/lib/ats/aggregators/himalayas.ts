@@ -13,6 +13,8 @@ const ORIGIN = 'https://himalayas.app';
 const QUERIES: Array<Record<string, string>> = [{ employment_type: 'Intern' }, { q: 'new grad' }, { q: 'entry level' }, { q: 'co-op' }];
 const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 export const HIMALAYAS_RECHECK_MS = 24 * 60 * 60_000;
+/** Serial rechecks stay below the 60-per-minute keyed allowance. */
+export const HIMALAYAS_RECHECK_SPACING_MS = 1500;
 
 interface HimalayasJob {
   guid?: string;
@@ -171,7 +173,7 @@ export function createHimalayasClient(
 /** Verify jobs missed by a filtered search using the documented per-job API. */
 export async function checkHimalayasJob(
   role: { applyUrl: string; sourceUrl?: string | null; title: string; companyName: string | null }, fetchImpl: typeof fetch, now: Date,
-): Promise<{ kind: 'live' | 'closed' | 'failed' | 'blocked' | 'unreadable'; reason: string }> {
+): Promise<{ kind: 'live' | 'closed' | 'failed' | 'blocked' | 'unreadable'; reason: string; retryAfterMs?: number }> {
   const guid = himalayasJobUrl(role.sourceUrl) ?? himalayasJobUrl(role.applyUrl);
   if (!guid) return { kind: 'unreadable', reason: 'invalid-himalayas-job-url' };
   const url = `${ORIGIN}/jobs/api${new URL(guid).pathname}`;
@@ -182,7 +184,11 @@ export async function checkHimalayasJob(
   if (response.redirected) return { kind: 'unreadable', reason: 'himalayas-api-redirect' };
   if (response.status === 410) return { kind: 'closed', reason: 'himalayas-api-closed' };
   if (response.status === 404) return { kind: 'unreadable', reason: 'himalayas-api-job-not-found' };
-  if (response.status === 429) return { kind: 'failed', reason: 'http-429' };
+  if (response.status === 429) {
+    const value = response.headers.get('Retry-After');
+    const seconds = value && /^\d+$/.test(value) ? Number(value) : 0;
+    return { kind: 'failed', reason: 'http-429', retryAfterMs: Math.min(seconds, 86_400) * 1000 };
+  }
   const read = await readJsonResponse<{ job?: HimalayasJob }>(response, url);
   if (!read.ok) return { kind: read.kind === 'access-challenge' ? 'blocked' : 'failed', reason: read.kind === 'access-challenge' ? read.reason : describeJsonFailure(read) };
   const job = read.data?.job;

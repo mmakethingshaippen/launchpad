@@ -35,6 +35,7 @@ jobs:
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
           USAJOBS_USER_AGENT: ${{ secrets.USAJOBS_USER_AGENT }}
           HIMALAYAS_API_KEY: ${{ secrets.HIMALAYAS_API_KEY }}
+          MUSE_SYNC_ENABLED: ${{ vars.MUSE_SYNC_ENABLED }}
           AGGREGATOR_VERIFY_BUDGET_MINUTES: '45'
         run: npx tsx scripts/sync-all-sources.ts --aggregators-only
 

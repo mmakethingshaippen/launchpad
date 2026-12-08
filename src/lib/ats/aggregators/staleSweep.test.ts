@@ -539,13 +539,34 @@ describe('explicit access challenges', () => {
     const roles = ['1', '2'].map(id => role(id, { external_job_id: `himalayas-${id}`, apply_url: `${source}-${id}`, source_url: `${source}-${id}` }));
     const fake = createDb(roles);
     const seen: string[] = [];
-    const result = await sweepStaleAggregatorRoles(fake.db, { now: NOW, concurrency: 1, fetchImpl: (async (url: string) => {
+    const result = await sweepStaleAggregatorRoles(fake.db, { now: NOW, concurrency: 8, fetchImpl: (async (url: string) => {
       seen.push(String(url));
-      return new Response('{}', { status: 429, headers: { 'content-type': 'application/json' } });
+      return new Response('{}', { status: 429, headers: { 'content-type': 'application/json', 'Retry-After': '10800' } });
     }) as typeof fetch });
     expect(seen).toHaveLength(1);
     expect(result).toMatchObject({ attempted: 1, failed: 1, deferred: 1, verified: 0, closed: 0, cycleComplete: false });
+    expect(roles[0].next_verification_at).toBe(new Date(NOW.getTime() + 3 * 3_600_000).toISOString());
     expect(roles[1]).toMatchObject({ last_verified_at: OLD, last_verification_attempt_at: null });
+  });
+  it('spaces Himalayas requests even with concurrent workers and excludes paused Muse roles', async () => {
+    const source = 'https://himalayas.app/companies/acme/jobs/hr-intern';
+    const roles = [museRole('paused'), ...['1', '2', '3'].map(id => role(id, {
+      external_job_id: `himalayas-${id}`, apply_url: `${source}-${id}`, source_url: `${source}-${id}`,
+    }))];
+    const requests: number[] = [];
+    let time = 0;
+    const result = await sweepStaleAggregatorRoles(createDb(roles).db, {
+      now: NOW, skipMuse: true, concurrency: 8, clock: () => time,
+      wait: async ms => { time += ms; },
+      fetchImpl: (async (url: string) => {
+        expect(url).toContain('/jobs/api/');
+        requests.push(time);
+        return new Response(null, { status: 410 });
+      }) as typeof fetch,
+    });
+    expect(requests).toEqual([0, 1500, 3000]);
+    expect(result).toMatchObject({ attempted: 3, closed: 3, hostBlockedSkipped: 0, cycleComplete: true });
+    expect(roles[0]).toMatchObject({ last_verified_at: OLD, last_verification_attempt_at: null });
   });
   it('keeps the cycle incomplete when the feed is blocked and every role is waiting', async () => {
     const fake = createDb([museRole('waiting', {

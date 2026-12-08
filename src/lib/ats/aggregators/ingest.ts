@@ -147,7 +147,7 @@ export async function ingestAggregators(
     createSimplifyClient(opts.fetchImpl),
     createAmazonClient(opts.fetchImpl),
     ...(opts.skipHimalayas ? [] : [createHimalayasClient(opts.fetchImpl, { now: opts.now, searchPages: opts.himalayasSearchPages })]),
-    createTheMuseClient(opts.fetchImpl),
+    ...(process.env.MUSE_SYNC_ENABLED === 'true' ? [createTheMuseClient(opts.fetchImpl)] : []),
     createRemotiveClient(opts.fetchImpl),
     createAdzunaClient(opts.fetchImpl),
     createUsaJobsClient(opts.fetchImpl),
