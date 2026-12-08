@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { parseFilters, serializeFilters, activeFilterCount, DEFAULT_FILTERS } from './filters';
 
 describe('filters URL round-trip', () => {
+  it('keeps the verification filter optional and scoped to opportunities', () => {
+    expect(parseFilters(new URLSearchParams()).verifiedLast24Hours).toBe(false);
+    const params = serializeFilters({ ...DEFAULT_FILTERS, verifiedLast24Hours: true });
+    expect(params.toString()).toBe('verified=24h');
+    expect(activeFilterCount(parseFilters(params))).toBe(1);
+    expect(parseFilters(new URLSearchParams('view=companies&verified=24h')).verifiedLast24Hours).toBe(false);
+  });
   it('serializes then parses back to the same filter object', () => {
     const filters = {
       ...DEFAULT_FILTERS,

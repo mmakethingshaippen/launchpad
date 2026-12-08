@@ -15,6 +15,11 @@
 export const VERIFICATION_FRESHNESS_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const VERIFIED_LAST_DAY_LABEL = 'Verified in the last 24 hours';
+
+export function lastDayVerificationCutoff(now: Date): Date {
+  return new Date(now.getTime() - DAY_MS);
+}
 
 /** Jobs verified at or after this instant are publicly visible. */
 export function freshnessCutoff(now: Date = new Date()): Date {
@@ -40,5 +45,5 @@ export function isAwaitingVerification(
   return role.listingStatus === 'Active' && !isFreshlyVerified(role.lastVerifiedAt, now);
 }
 
-export const FRESHNESS_NOTE = 'Showing jobs published in the last 24 hours with a confirmed posting time.';
+export const FRESHNESS_NOTE = 'Showing listings verified in the last seven days.';
 export const AWAITING_VERIFICATION_MESSAGE = 'This listing is temporarily unavailable while we verify it';

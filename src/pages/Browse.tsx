@@ -17,7 +17,7 @@ import { FreshnessNote } from '../components/ui/FreshnessNote';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { RoleCardSkeleton } from '../components/ui/Skeleton';
 import { interleaveByCompany } from '../lib/roleQuery';
-import type { SortKey } from '../lib/filters';
+import type { RoleFilters, SortKey } from '../lib/filters';
 
 const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'verified', label: 'Most recently verified' },
@@ -37,7 +37,10 @@ export function Browse() {
     queryKey: ['roles', filters],
     queryFn: () => adapter.searchRoles(filters),
     enabled: filters.view === 'opportunities',
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      (previousQuery?.queryKey[1] as RoleFilters | undefined)?.verifiedLast24Hours === filters.verifiedLast24Hours
+        ? previousData
+        : undefined,
   });
   const companyQuery = useQuery({
     queryKey: ['companies', filters],

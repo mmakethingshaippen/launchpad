@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AboutContent, ABOUT_DESCRIPTION, ABOUT_TITLE } from '../../components/about/AboutContent';
 import { GUIDES } from '../../data/resources';
-import { freshnessCutoff, isFreshlyVerified } from '../freshness';
+import { freshnessCutoff, isFreshlyVerified, lastDayVerificationCutoff } from '../freshness';
 import { visibleCompanyDescription } from '../companyDisplay';
 import { SITE_ORIGIN, aboutStructuredData } from './identity';
 import { himalayasSourceUrl } from '../../components/ui/JobSource';
@@ -150,7 +150,13 @@ export async function handleSeoRequest(rawPath: string, options: SeoOptions): Pr
       const description = visibleCompanyDescription(typeof company.description === 'string' ? company.description : null);
       return page(200, `${company.name} internships & early-career roles — Launchpad`, `Explore opportunities at ${company.name}.`, `<h1 class="text-3xl font-bold text-navy">${escape(company.name)}</h1>${description ? `<p class="mt-4 leading-relaxed">${escape(text(description))}</p>` : ''}<h2 class="mt-8 text-2xl font-semibold">Current opportunities</h2>${jobs.rows.length ? links(jobs.rows) : '<p class="mt-4">No verified opportunities are currently listed for this company.</p>'}`);
     }
-    const jobs = await rest('public_roles', { select: 'slug,title,source_url,city,state,country,companies(name,slug)', ...roleFilters, order: 'last_verified_at.desc,id.asc', limit: '21' });
+    const lastDayOnly = path === '/browse' && requestUrl.searchParams.get('view') !== 'companies' &&
+      requestUrl.searchParams.get('verified') === '24h';
+    const browseFilters: Record<string, string> = lastDayOnly ? {
+      last_verified_at: `gte.${lastDayVerificationCutoff(now).toISOString()}`,
+      and: `(last_verified_at.lte.${now.toISOString()})`,
+    } : {};
+    const jobs = await rest('public_roles', { select: 'slug,title,source_url,city,state,country,companies(name,slug)', ...roleFilters, ...browseFilters, order: 'last_verified_at.desc,id.asc', limit: '21' });
     const title = path === '/' ? 'Launchpad, by Maxim Culbeaux, Your career starts somewhere' : 'Browse internships, co-ops & early-career jobs — Launchpad';
     const heading = path === '/' ? 'Your career starts somewhere. Find your Launchpad.' : 'Browse opportunities';
     const description = 'Discover internships, co-ops and early-career opportunities. Explore openings by location and organize your application search.';

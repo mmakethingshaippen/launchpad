@@ -1,5 +1,6 @@
 import type { RoleCard, CompanyCard, Season } from './adapter/types';
 import type { RoleFilters, SortKey } from './filters';
+import { lastDayVerificationCutoff } from './freshness';
 
 function matchesLocation(role: RoleCard, filters: RoleFilters): boolean {
   if (filters.remoteOnly && role.workArrangement !== 'Remote') return false;
@@ -30,8 +31,13 @@ function matchesKeyword(role: RoleCard, keyword: string): boolean {
 }
 
 /** Apply all role filters. Multi-select within a group = OR; across groups = AND. */
-export function filterRoles(roles: RoleCard[], filters: RoleFilters): RoleCard[] {
+export function filterRoles(roles: RoleCard[], filters: RoleFilters, now: Date = new Date()): RoleCard[] {
+  const cutoff = filters.verifiedLast24Hours ? lastDayVerificationCutoff(now).getTime() : null;
   return roles.filter((role) => {
+    if (cutoff !== null) {
+      const verifiedAt = role.lastVerifiedAt ? Date.parse(role.lastVerifiedAt) : NaN;
+      if (!(verifiedAt >= cutoff && verifiedAt <= now.getTime())) return false;
+    }
     if (!matchesKeyword(role, filters.keyword)) return false;
     if (filters.seasons.length && !overlaps(role.seasons, filters.seasons)) return false;
     if (filters.opportunityTypes.length && !filters.opportunityTypes.includes(role.opportunityType))

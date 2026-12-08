@@ -3,6 +3,14 @@ import { buildRolePlan } from './supabaseQuery';
 import { DEFAULT_FILTERS } from '../filters';
 
 describe('buildRolePlan', () => {
+  it('filters successful verification timestamps before pagination only when requested', () => {
+    const now = new Date('2026-12-08T20:00:00Z');
+    expect(buildRolePlan(DEFAULT_FILTERS, now).filters).toEqual([]);
+    expect(buildRolePlan({ ...DEFAULT_FILTERS, verifiedLast24Hours: true }, now).filters).toEqual([
+      { type: 'gte', column: 'last_verified_at', value: '2026-12-07T20:00:00.000Z' },
+      { type: 'lte', column: 'last_verified_at', value: '2026-12-08T20:00:00.000Z' },
+    ]);
+  });
   it('maps seasons and degree levels to array overlap (OR within group)', () => {
     const plan = buildRolePlan({ ...DEFAULT_FILTERS, seasons: ['Summer', 'Fall'], degreeLevels: ['Undergraduate'] });
     expect(plan.filters).toContainEqual({ type: 'overlaps', column: 'seasons', values: ['Summer', 'Fall'] });

@@ -1,4 +1,5 @@
 import type { RoleFilters } from '../../lib/filters';
+import { VERIFIED_LAST_DAY_LABEL } from '../../lib/freshness';
 import {
   SEASONS,
   DEGREE_LEVELS,
@@ -60,6 +61,20 @@ export function FilterPanel({
         />
       </div>
 
+      {filters.view === 'opportunities' && (
+        <fieldset className="border-t border-slate-200 py-4">
+          <legend className="mb-2 text-sm font-semibold text-navy">Verification</legend>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              checked={filters.verifiedLast24Hours}
+              onChange={(e) => onChange({ verifiedLast24Hours: e.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-cyan focus:ring-cyan"
+            />
+            {VERIFIED_LAST_DAY_LABEL}
+          </label>
+        </fieldset>
+      )}
       <CheckGroup legend="Season / Term" options={SEASONS} selected={filters.seasons} onChange={(seasons) => onChange({ seasons })} />
       <CheckGroup legend="Opportunity type" options={OPPORTUNITY_TYPES} selected={filters.opportunityTypes} onChange={(opportunityTypes) => onChange({ opportunityTypes })} />
 

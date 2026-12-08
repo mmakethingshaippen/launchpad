@@ -3903,6 +3903,9 @@ var GUIDES = [
 init_define_SEO_PUBLIC_CONFIG();
 var VERIFICATION_FRESHNESS_DAYS = 7;
 var DAY_MS = 24 * 60 * 60 * 1e3;
+function lastDayVerificationCutoff(now) {
+  return new Date(now.getTime() - DAY_MS);
+}
 function freshnessCutoff(now = /* @__PURE__ */ new Date()) {
   return new Date(now.getTime() - VERIFICATION_FRESHNESS_DAYS * DAY_MS);
 }
@@ -4074,7 +4077,12 @@ async function handleSeoRequest(rawPath, options) {
       const description2 = visibleCompanyDescription(typeof company.description === "string" ? company.description : null);
       return page(200, `${company.name} internships & early-career roles \u2014 Launchpad`, `Explore opportunities at ${company.name}.`, `<h1 class="text-3xl font-bold text-navy">${escape(company.name)}</h1>${description2 ? `<p class="mt-4 leading-relaxed">${escape(text(description2))}</p>` : ""}<h2 class="mt-8 text-2xl font-semibold">Current opportunities</h2>${jobs2.rows.length ? links(jobs2.rows) : '<p class="mt-4">No verified opportunities are currently listed for this company.</p>'}`);
     }
-    const jobs = await rest("public_roles", { select: "slug,title,source_url,city,state,country,companies(name,slug)", ...roleFilters, order: "last_verified_at.desc,id.asc", limit: "21" });
+    const lastDayOnly = path === "/browse" && requestUrl.searchParams.get("view") !== "companies" && requestUrl.searchParams.get("verified") === "24h";
+    const browseFilters = lastDayOnly ? {
+      last_verified_at: `gte.${lastDayVerificationCutoff(now).toISOString()}`,
+      and: `(last_verified_at.lte.${now.toISOString()})`
+    } : {};
+    const jobs = await rest("public_roles", { select: "slug,title,source_url,city,state,country,companies(name,slug)", ...roleFilters, ...browseFilters, order: "last_verified_at.desc,id.asc", limit: "21" });
     const title = path === "/" ? "Launchpad, by Maxim Culbeaux, Your career starts somewhere" : "Browse internships, co-ops & early-career jobs \u2014 Launchpad";
     const heading = path === "/" ? "Your career starts somewhere. Find your Launchpad." : "Browse opportunities";
     const description = "Discover internships, co-ops and early-career opportunities. Explore openings by location and organize your application search.";
@@ -4118,7 +4126,7 @@ async function handler(req, res) {
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
       .shell-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
     </style>\r
-    <script type="module" crossorigin src="/assets/index--7I6Y1u7.js"></script>
+    <script type="module" crossorigin src="/assets/index-Dl76r18P.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-BJEP7gfG.css">
   </head>\r
   <body>\r

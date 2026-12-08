@@ -22,6 +22,7 @@ export interface RoleFilters {
   state: string;
   country: string;
   remoteOnly: boolean;
+  verifiedLast24Hours: boolean;
   degreeLevels: DegreeLevel[];
   fields: FieldType[];
   workSchedules: WorkSchedule[];
@@ -42,6 +43,7 @@ export const DEFAULT_FILTERS: RoleFilters = {
   state: '',
   country: '',
   remoteOnly: false,
+  verifiedLast24Hours: false,
   degreeLevels: [],
   fields: [],
   workSchedules: [],
@@ -113,6 +115,7 @@ export function parseFilters(params: URLSearchParams): RoleFilters {
     state: get('state') ?? '',
     country: get('country') ?? '',
     remoteOnly: get('remote') === '1',
+    verifiedLast24Hours: view === 'opportunities' && get('verified') === '24h',
     degreeLevels: splitCsv(get('degree')) as DegreeLevel[],
     fields: splitCsv(get('field')) as FieldType[],
     workSchedules: splitCsv(get('schedule')) as WorkSchedule[],
@@ -138,6 +141,7 @@ export function serializeFilters(filters: RoleFilters): URLSearchParams {
   if (filters.state) params.set('state', filters.state);
   if (filters.country) params.set('country', filters.country);
   if (filters.remoteOnly) params.set('remote', '1');
+  if (filters.view === 'opportunities' && filters.verifiedLast24Hours) params.set('verified', '24h');
   if (filters.degreeLevels.length) params.set('degree', filters.degreeLevels.join(','));
   if (filters.fields.length) params.set('field', filters.fields.join(','));
   if (filters.workSchedules.length) params.set('schedule', filters.workSchedules.join(','));
@@ -160,6 +164,7 @@ export function activeFilterCount(filters: RoleFilters): number {
   if (filters.opportunityTypes.length) n++;
   if (filters.city || filters.state || filters.country) n++;
   if (filters.remoteOnly) n++;
+  if (filters.verifiedLast24Hours) n++;
   if (filters.degreeLevels.length) n++;
   if (filters.fields.length) n++;
   if (filters.workSchedules.length) n++;

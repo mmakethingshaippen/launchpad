@@ -235,6 +235,8 @@ export class SupabaseAdapter implements DataAdapter {
         else if (op.type === 'overlaps') q = q.overlaps(op.column, op.values);
         else if (op.type === 'in') q = q.in(op.column, op.values);
         else if (op.type === 'ilike') q = q.ilike(op.column, op.value);
+        else if (op.type === 'gte') q = q.gte(op.column, op.value);
+        else if (op.type === 'lte') q = q.lte(op.column, op.value);
       }
       if (companyMatchId) {
         q = q.eq('company_id', companyMatchId);
@@ -455,6 +457,8 @@ export class SupabaseAdapter implements DataAdapter {
         else if (op.type === 'overlaps') q = q.overlaps(op.column, op.values);
         else if (op.type === 'in') q = q.in(op.column, op.values);
         else if (op.type === 'ilike') q = q.ilike(op.column, op.value);
+        else if (op.type === 'gte') q = q.gte(op.column, op.value);
+        else if (op.type === 'lte') q = q.lte(op.column, op.value);
       }
       if (plan.textSearch) q = q.textSearch('search_tsv', plan.textSearch, { type: 'websearch' });
       if (filters.companyType !== 'All') q = q.eq('companies.company_type', filters.companyType);

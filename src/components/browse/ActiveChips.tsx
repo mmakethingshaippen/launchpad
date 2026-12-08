@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import type { RoleFilters } from '../../lib/filters';
+import { VERIFIED_LAST_DAY_LABEL } from '../../lib/freshness';
 
 interface Chip {
   key: string;
@@ -14,6 +15,7 @@ function buildChips(f: RoleFilters): Chip[] {
   for (const t of f.opportunityTypes)
     chips.push({ key: `t-${t}`, label: t, clear: { opportunityTypes: f.opportunityTypes.filter((x) => x !== t) } });
   if (f.remoteOnly) chips.push({ key: 'remote', label: 'Remote only', clear: { remoteOnly: false } });
+  if (f.verifiedLast24Hours) chips.push({ key: 'verified', label: VERIFIED_LAST_DAY_LABEL, clear: { verifiedLast24Hours: false } });
   if (f.city) chips.push({ key: 'city', label: f.city, clear: { city: '' } });
   for (const d of f.degreeLevels)
     chips.push({ key: `d-${d}`, label: d, clear: { degreeLevels: f.degreeLevels.filter((x) => x !== d) } });

@@ -1,4 +1,5 @@
 import type { RoleFilters } from '../filters';
+import { lastDayVerificationCutoff } from '../freshness';
 
 /**
  * A declarative description of how a RoleFilters maps to Supabase/PostgREST
@@ -19,12 +20,12 @@ export type QueryOp =
   | { type: 'eq'; column: string; value: string | boolean }
   | { type: 'overlaps'; column: string; values: string[] }
   | { type: 'in'; column: string; values: string[] }
-  | { type: 'ilike'; column: string; value: string };
+  | { type: 'ilike' | 'gte' | 'lte'; column: string; value: string };
 
 // 21 fits a 3-column grid cleanly (7 rows × 3). Shared by roles & companies.
 export const PAGE_SIZE = 21;
 
-export function buildRolePlan(filters: RoleFilters): QueryPlan {
+export function buildRolePlan(filters: RoleFilters, now: Date = new Date()): QueryPlan {
   const ops: QueryOp[] = [];
 
   // Season/degree are arrays → overlap (OR within the group).
@@ -41,6 +42,10 @@ export function buildRolePlan(filters: RoleFilters): QueryPlan {
 
   // Single-value toggles/choices.
   if (filters.remoteOnly) ops.push({ type: 'eq', column: 'work_arrangement', value: 'Remote' });
+  if (filters.verifiedLast24Hours) {
+    ops.push({ type: 'gte', column: 'last_verified_at', value: lastDayVerificationCutoff(now).toISOString() });
+    ops.push({ type: 'lte', column: 'last_verified_at', value: now.toISOString() });
+  }
   if (filters.city) ops.push({ type: 'ilike', column: 'city', value: `%${filters.city}%` });
   if (filters.state) ops.push({ type: 'ilike', column: 'state', value: `%${filters.state}%` });
   if (filters.country) ops.push({ type: 'ilike', column: 'country', value: `%${filters.country}%` });
