@@ -1,8 +1,8 @@
 
 import type { ProviderClient, FetchLike, ProviderCoverage } from '../types';
-import { fetchRetrying } from '../fetchRetry';
+import { BoardUnavailableError, fetchRetrying } from '../fetchRetry';
 import { splitLocation } from '../util';
-import { describeJsonFailure, readJsonResponse } from '../jsonResponse';
+import { describeJsonFailure, readJsonResponse, type JsonFailureKind } from '../jsonResponse';
 
 interface WorkdayPosting {
   title: string;
@@ -152,7 +152,7 @@ export function createWorkdayClient(
         return added;
       };
 
-      const loadPage = async (offset: number): Promise<{ data: WorkdayResponse | null; status: number; failure?: string; blocked?: boolean }> => {
+      const loadPage = async (offset: number): Promise<{ data: WorkdayResponse | null; status: number; failure?: string; failureKind?: JsonFailureKind }> => {
         if (signal?.aborted) return { data: null, status: 0 };
         try {
           const res = await fetchRetrying(
@@ -176,7 +176,7 @@ export function createWorkdayClient(
           );
           // Validate before parsing: a tenant under maintenance answers 200 with an HTML page.
           const read = await readJsonResponse<WorkdayResponse>(res, endpoint);
-          if (!read.ok) return { data: null, status: res.status, failure: describeJsonFailure(read), blocked: read.kind === 'access-challenge' };
+          if (!read.ok) return { data: null, status: res.status, failure: describeJsonFailure(read), failureKind: read.kind };
           if (!read.data || !Array.isArray(read.data.jobPostings)) {
             return { data: null, status: res.status, failure: 'unexpected-response: no jobPostings array' };
           }
@@ -196,13 +196,17 @@ export function createWorkdayClient(
 
         if (!data) {
           if (signal?.aborted) break;
-          if (loaded.blocked) {
+          if (loaded.failureKind === 'access-challenge') {
             hostBlocked = true;
             stopReason = loaded.failure ?? 'access-challenge';
             coverage = { status: 'blocked', reason: stopReason, host };
           }
           if (total == null && collected.length === 0 && page === 0) {
-            throw new Error(`Workday ${tenant}: ${loaded.failure ?? `HTTP ${loaded.status}`} on the first page`);
+            const reason = `Workday ${tenant}: ${loaded.failure ?? `HTTP ${loaded.status}`} on the first page`;
+            if (loaded.failureKind === 'maintenance' || loaded.failureKind === 'transient') {
+              throw new BoardUnavailableError(reason);
+            }
+            throw new Error(reason);
           }
           if (hostBlocked) break;
           missed.add(offset);
@@ -268,7 +272,7 @@ export function createWorkdayClient(
         for (const offset of [...missed]) {
           if (signal?.aborted) break;
           const data = await loadPage(offset);
-          if (data.blocked) {
+          if (data.failureKind === 'access-challenge') {
             hostBlocked = true;
             stopReason = data.failure ?? 'access-challenge';
             break;

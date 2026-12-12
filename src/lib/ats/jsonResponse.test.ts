@@ -3,17 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { readJsonResponse } from './jsonResponse';
 import { createWorkdayClient } from './providers/workday';
 import { syncAll, type SyncSink, type SyncableCompany, type UpsertRoleData } from './sync';
+import { atsDownloadsOutcome } from './syncHealth';
 import type { FetchLike } from './types';
 
 const ENDPOINT = 'https://target.wd5.myworkdayjobs.com/wday/cxs/target/targetcareers/jobs';
 const MAINTENANCE_URL = 'https://community.workday.com/maintenance-page';
 
 /** What Target's tenant returned in Nov 2026: the POST redirected to an HTML maintenance page with 200. */
-function maintenancePage(): Response {
+function maintenancePage(url = MAINTENANCE_URL): Response {
   const res = new Response('<!DOCTYPE html><html><head><title>Workday is currently unavailable.</title></head><body>x</body></html>', {
     status: 200, headers: { 'content-type': 'text/html; charset=UTF-8', server: 'Apache' },
   });
-  Object.defineProperty(res, 'url', { value: MAINTENANCE_URL });
+  Object.defineProperty(res, 'url', { value: url });
   return res;
 }
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -60,7 +61,7 @@ describe('Workday tenant under maintenance', () => {
       { id: 'co-acme', name: 'Acme', atsProvider: 'greenhouse', atsBoardToken: 'acme' },
     ];
     const fetchImpl = (async (url: string) => {
-      if (url.includes('myworkdayjobs')) return maintenancePage();
+      if (url.includes('myworkdayjobs')) return maintenancePage('https://static.community.workday.com/maintenance-page.html');
       return json({ jobs: [{ id: 1, title: 'Software Engineering Intern', absolute_url: 'https://boards.greenhouse.io/acme/jobs/1', location: { name: 'Austin, TX' }, content: '' }] });
     }) as unknown as typeof fetch;
     const results = await syncAll(companies, sink, { fetchImpl });
@@ -72,5 +73,8 @@ describe('Workday tenant under maintenance', () => {
     expect(closedFor).not.toContain('co-target');
     expect(acme.errors).toEqual([]);
     expect(upserted.filter((r) => r.companyId === 'co-acme')).toHaveLength(1);
+    expect(target).toMatchObject({ boardUnavailable: true, coverage: { status: 'partial' } });
+    expect(atsDownloadsOutcome(results)).toMatchObject({ status: 'incomplete' });
+    expect(atsDownloadsOutcome([{ ...target, errors: [...target.errors, 'bulk upsert: database unavailable'] }])).toBe(false);
   });
 });

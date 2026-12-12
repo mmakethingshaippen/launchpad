@@ -13941,6 +13941,8 @@ var BoardHttpError = class extends Error {
   }
   status;
 };
+var BoardUnavailableError = class extends Error {
+};
 var DELAYS_MS = process.env.VITEST ? [10, 10, 10] : [1e3, 2e3, 4e3];
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -14751,7 +14753,7 @@ function createWorkdayClient(fetchImpl = fetch) {
             `Workday ${tenant} offset ${offset}`
           );
           const read = await readJsonResponse(res, endpoint);
-          if (!read.ok) return { data: null, status: res.status, failure: describeJsonFailure(read), blocked: read.kind === "access-challenge" };
+          if (!read.ok) return { data: null, status: res.status, failure: describeJsonFailure(read), failureKind: read.kind };
           if (!read.data || !Array.isArray(read.data.jobPostings)) {
             return { data: null, status: res.status, failure: "unexpected-response: no jobPostings array" };
           }
@@ -14768,13 +14770,17 @@ function createWorkdayClient(fetchImpl = fetch) {
         const data = loaded.data;
         if (!data) {
           if (signal?.aborted) break;
-          if (loaded.blocked) {
+          if (loaded.failureKind === "access-challenge") {
             hostBlocked = true;
             stopReason = loaded.failure ?? "access-challenge";
             coverage = { status: "blocked", reason: stopReason, host };
           }
           if (total == null && collected.length === 0 && page === 0) {
-            throw new Error(`Workday ${tenant}: ${loaded.failure ?? `HTTP ${loaded.status}`} on the first page`);
+            const reason = `Workday ${tenant}: ${loaded.failure ?? `HTTP ${loaded.status}`} on the first page`;
+            if (loaded.failureKind === "maintenance" || loaded.failureKind === "transient") {
+              throw new BoardUnavailableError(reason);
+            }
+            throw new Error(reason);
           }
           if (hostBlocked) break;
           missed.add(offset);
@@ -14826,7 +14832,7 @@ function createWorkdayClient(fetchImpl = fetch) {
         for (const offset of [...missed]) {
           if (signal?.aborted) break;
           const data = await loadPage(offset);
-          if (data.blocked) {
+          if (data.failureKind === "access-challenge") {
             hostBlocked = true;
             stopReason = data.failure ?? "access-challenge";
             break;
@@ -15172,9 +15178,10 @@ async function syncCompany(company, sink, options = {}) {
     result.candidates = candidates.length;
   } catch (err) {
     result.coverage = client.getFetchCoverage?.();
-    if (!signal?.aborted && err instanceof BoardHttpError && (err.status === 404 || err.status === 410 || TRANSIENT_HTTP.has(err.status))) {
-      result.coverage = { status: "partial", reason: err.message };
-      result.unavailableBoardStatus = err.status;
+    const unavailableHttp = err instanceof BoardHttpError && (err.status === 404 || err.status === 410 || TRANSIENT_HTTP.has(err.status));
+    if (!signal?.aborted && (err instanceof BoardUnavailableError || unavailableHttp)) {
+      result.coverage = { ...result.coverage, status: "partial", reason: err.message };
+      result.boardUnavailable = true;
       result.errors.push(err.message);
       return result;
     }

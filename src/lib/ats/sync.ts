@@ -1,5 +1,5 @@
 import type { ProviderClient, ProviderCoverage } from './types';
-import { BoardHttpError, TRANSIENT_HTTP } from './fetchRetry';
+import { BoardHttpError, BoardUnavailableError, TRANSIENT_HTTP } from './fetchRetry';
 import type { EnrichedPosting } from './normalize';
 import { selectCandidates } from './normalize';
 import { createGreenhouseClient } from './providers/greenhouse';
@@ -56,8 +56,8 @@ export interface SyncResult {
   errors: string[];
   /** A partial feed may refresh found jobs without proving that absent jobs closed. */
   warnings?: string[];
-  /** A board returned an unavailable HTTP status before any writes. */
-  unavailableBoardStatus?: number;
+  /** The provider confirmed that its board was unavailable before any writes. */
+  boardUnavailable?: boolean;
   coverage?: ProviderCoverage;
   fetched?: number;
   candidates?: number;
@@ -170,10 +170,11 @@ export async function syncCompany(
     result.candidates = candidates.length;
   } catch (err) {
     result.coverage = client.getFetchCoverage?.();
-    if (!signal?.aborted && err instanceof BoardHttpError &&
-        (err.status === 404 || err.status === 410 || TRANSIENT_HTTP.has(err.status))) {
-      result.coverage = { status: 'partial', reason: err.message };
-      result.unavailableBoardStatus = err.status;
+    const unavailableHttp = err instanceof BoardHttpError &&
+      (err.status === 404 || err.status === 410 || TRANSIENT_HTTP.has(err.status));
+    if (!signal?.aborted && (err instanceof BoardUnavailableError || unavailableHttp)) {
+      result.coverage = { ...result.coverage, status: 'partial', reason: err.message };
+      result.boardUnavailable = true;
       result.errors.push(err.message);
       return result;
     }

@@ -15,6 +15,9 @@ export class BoardHttpError extends Error {
   }
 }
 
+/** A provider confirmed the board is temporarily unavailable, even if it returned HTTP 200. */
+export class BoardUnavailableError extends Error {}
+
 const DELAYS_MS = process.env.VITEST ? [10, 10, 10] : [1000, 2000, 4000];
 
 function wait(ms: number): Promise<void> {
