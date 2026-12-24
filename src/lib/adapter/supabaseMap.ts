@@ -1,3 +1,4 @@
+import { cleanTitle } from '../titleFormat';
 import type {
   RoleCard,
   RoleDetailView,
@@ -82,7 +83,7 @@ export function mapRoleCard(row: RoleRow): RoleCard {
     sourceUrl: row.source_url,
     id: row.id,
     slug: row.slug,
-    title: row.title,
+    title: cleanTitle(row.title),
     companyName: c?.name ?? 'Unknown',
     companySlug: c?.slug ?? '',
     companyLogoUrl: c?.logo_url ?? null,

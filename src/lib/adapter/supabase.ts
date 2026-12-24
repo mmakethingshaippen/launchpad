@@ -1,4 +1,5 @@
 import { dedupeRoles } from '../roleDeduplication';
+import { cleanTitle } from '../titleFormat';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   DataAdapter,
@@ -736,7 +737,7 @@ export class SupabaseAdapter implements DataAdapter {
         const companyName = Array.isArray(comp) ? comp[0]?.name : comp?.name;
         return {
           id: r.id as string,
-          title: r.title as string,
+          title: cleanTitle(r.title as string),
           companyName: companyName ?? 'Unknown',
           field: r.field as string,
           seasons: (r.seasons as string[]) ?? [],

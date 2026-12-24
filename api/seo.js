@@ -4126,7 +4126,7 @@ async function handler(req, res) {
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
       .shell-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
     </style>\r
-    <script type="module" crossorigin src="/assets/index-BaXFXjXH.js"></script>
+    <script type="module" crossorigin src="/assets/index-Bt8zFs1v.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-SmoAW0_K.css">
   </head>\r
   <body>\r

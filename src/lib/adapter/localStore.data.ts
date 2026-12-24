@@ -12,6 +12,7 @@ import { SEED_COMPANIES, type SeedCompany } from '../../data/seed-companies';
 import type { SyncSink, UpsertRoleData } from '../ats/sync';
 import { roleConcluded } from '../ats/seasons';
 import { isFreshlyVerified } from '../freshness';
+import { cleanTitle } from '../titleFormat';
 import { classifyField } from '../ats/classify';
 import { resolveRoleCoords, isRemoteLocation } from '../ats/cityCoords';
 import type { WorkArrangement } from './types';
@@ -208,7 +209,7 @@ export class LocalStore implements SyncSink {
     return {
       id: r.id,
       slug: r.slug,
-      title: r.title,
+      title: cleanTitle(r.title),
       companyName: c?.name ?? 'Unknown',
       companySlug: c?.slug ?? '',
       companyLogoUrl: c?.logoUrl ?? null,

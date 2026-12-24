@@ -1,6 +1,7 @@
 import type { MapData, MapMarker, MapMarkerRole } from './adapter';
 import type { Season } from './types';
 import { logoForCompany } from '../logo';
+import { cleanTitle } from '../titleFormat';
 import {
   isRemoteLocation,
   normalizeLongitude,
@@ -52,7 +53,7 @@ function markerRole(role: MapRoleInput): MapMarkerRole {
   return {
     id: role.id,
     slug: role.slug,
-    title: role.title,
+    title: cleanTitle(role.title),
     companyName: role.companyName,
     companySlug: role.companySlug ?? '',
     companyLogoUrl: logoForCompany({ logoUrl: role.companyLogoUrl, websiteUrl: role.companyWebsiteUrl }),
