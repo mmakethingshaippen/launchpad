@@ -10,6 +10,7 @@
  * Kept free of any browser-only imports so @vercel/node and tsx resolve it cleanly.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createRetryingFetch } from './dbFetchRetry';
 import { normalizePostedAt } from '../postedAt';
 import type { SyncSink, UpsertRoleData, SyncableCompany } from './sync';
 import type { SeedCompany } from '../../data/seed-companies';
@@ -47,9 +48,16 @@ export function createServiceClient(
       'Missing Supabase service credentials. Set SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY.',
     );
   }
+  // Retry transient database blips (dropped connection, brief 5xx, statement
+  // timeout) so one flaky PostgREST call does not fail the whole scheduled sync.
+  // A caller-supplied fetch (tests) is used as-is and not wrapped.
+  const dbFetch = fetchImpl ?? createRetryingFetch({
+    onRetry: ({ attempt, reason, url }) =>
+      console.log(`[${new Date().toISOString()}] Supabase ${url} failed (${reason}); retry ${attempt}`),
+  });
   return createClient(url, key, {
     auth: { persistSession: false },
-    ...(fetchImpl ? { global: { fetch: fetchImpl } } : {}),
+    global: { fetch: dbFetch },
   });
 }
 

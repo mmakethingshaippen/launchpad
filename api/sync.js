@@ -23465,6 +23465,48 @@ function shouldShowDeprecationWarning() {
 }
 if (shouldShowDeprecationWarning()) console.warn("\u26A0\uFE0F  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715");
 
+// src/lib/ats/dbFetchRetry.ts
+var RETRYABLE_STATUS = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+var DEFAULT_DELAYS_MS = process.env.VITEST ? [5, 5, 5] : [500, 1500, 4e3];
+function wait2(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function isAbort(error) {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+function describe(input, init) {
+  const method = (init?.method ?? "GET").toUpperCase();
+  let path = "";
+  try {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    path = new URL(raw).pathname;
+  } catch {
+    path = "";
+  }
+  return `${method} ${path}`;
+}
+function createRetryingFetch(options = {}) {
+  const delays = options.delaysMs ?? DEFAULT_DELAYS_MS;
+  const base = options.fetchImpl ?? fetch;
+  return (async (input, init) => {
+    let lastError;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        const res = await base(input, init);
+        if (!RETRYABLE_STATUS.has(res.status) || attempt === delays.length) return res;
+        await res.body?.cancel().catch(() => void 0);
+        options.onRetry?.({ attempt: attempt + 1, reason: `HTTP ${res.status}`, url: describe(input, init) });
+      } catch (error) {
+        lastError = error;
+        if (isAbort(error) || attempt === delays.length) throw error;
+        options.onRetry?.({ attempt: attempt + 1, reason: error instanceof Error ? error.name : "network error", url: describe(input, init) });
+      }
+      await wait2(delays[attempt]);
+    }
+    throw lastError ?? new Error("db fetch retry exhausted");
+  });
+}
+
 // src/lib/postedAt.ts
 var POSTING_WINDOW_MS = 24 * 60 * 60 * 1e3;
 function normalizePostedAt(value) {
@@ -24064,9 +24106,12 @@ function createServiceClient(env = process.env, fetchImpl) {
       "Missing Supabase service credentials. Set SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY."
     );
   }
+  const dbFetch = fetchImpl ?? createRetryingFetch({
+    onRetry: ({ attempt, reason, url: url2 }) => console.log(`[${(/* @__PURE__ */ new Date()).toISOString()}] Supabase ${url2} failed (${reason}); retry ${attempt}`)
+  });
   return createClient(url, key, {
     auth: { persistSession: false },
-    ...fetchImpl ? { global: { fetch: fetchImpl } } : {}
+    global: { fetch: dbFetch }
   });
 }
 function toRoleRow(data) {
